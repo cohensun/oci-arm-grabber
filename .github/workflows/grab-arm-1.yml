@@ -1,0 +1,55 @@
+name: Grab Oracle ARM capacity (1)
+
+on:
+  schedule:
+    # GitHub cron runs in UTC; this is every 5 minutes.
+    - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: 'Send a test notification email only'
+        type: boolean
+        default: false
+
+concurrency:
+  group: oci-arm-grabber
+  cancel-in-progress: true
+
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install OCI SDK
+        run: python -m pip install --quiet oci
+
+      - name: Write OCI config from secrets
+        env:
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY: ${{ secrets.OCI_KEY }}
+        run: |
+          mkdir -p "$HOME/.oci"
+          printf '%s\n' '[DEFAULT]' \
+            "user=$OCI_USER" \
+            "fingerprint=$OCI_FINGERPRINT" \
+            "tenancy=$OCI_TENANCY" \
+            'region=ap-tokyo-1' \
+            "key_file=$HOME/.oci/key.pem" > "$HOME/.oci/config"
+          printf '%s' "$OCI_KEY" > "$HOME/.oci/key.pem"
+          chmod 600 "$HOME/.oci/config" "$HOME/.oci/key.pem"
+
+      - name: Check capacity and launch if available
+        env:
+          QQ_EMAIL_USER: ${{ secrets.QQ_EMAIL_USER }}
+          QQ_EMAIL_AUTH_CODE: ${{ secrets.QQ_EMAIL_AUTH_CODE }}
+          QQ_EMAIL_TO: ${{ secrets.QQ_EMAIL_TO }}
+          TEST_EMAIL_ONLY: ${{ inputs.test_email && '1' || '0' }}
+        run: python grab_arm.py

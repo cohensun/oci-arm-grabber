@@ -211,6 +211,9 @@ def main():
     try:
         instance = launch_instance(compute)
     except ServiceError as exc:
+        if getattr(exc, "status", None) == 429:
+            log("OCI API rate limited; will retry on the next scheduled run")
+            return 0
         if is_capacity_error(exc):
             log("still out of capacity; will retry on the next scheduled run")
             return 0
