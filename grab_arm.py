@@ -34,6 +34,7 @@ SSH_PUBLIC_KEY = (
     "cc-desk-tunnel-oracle"
 )
 TUNNEL_PORT = 8787
+COMPLETED = False
 
 
 def log(msg):
@@ -150,11 +151,17 @@ def send_mail(public_ip, instance_id):
         log("QQ SMTP credentials not configured; skipping email notification")
         return False
     msg = EmailMessage()
-    msg["Subject"] = "已抢到 Oracle ARM 实例 - cc-desk-tunnel-server"
+    test_mode = os.environ.get("TEST_EMAIL_ONLY") == "1"
+    msg["Subject"] = ("【测试·忽略】" if test_mode else "") + "Oracle ARM 实例通知 - cc-desk-tunnel-server"
     msg["From"] = user
     msg["To"] = recipient
+    intro = (
+        "这是一封测试邮件，实例尚未创建，ARM 容量仍未确认恢复。\n\n"
+        if test_mode
+        else "ARM 容量已恢复，实例确实创建成功。\n\n"
+    )
     msg.set_content(
-        f"孙教授，\n\nARM 容量已恢复，实例创建成功。\n\n"
+        f"孙教授，\n\n{intro}"
         f"实例名称：{DISPLAY_NAME}\n"
         f"公网 IP：{public_ip}\n"
         f"实例 OCID：{instance_id}\n"
@@ -174,6 +181,7 @@ def send_mail(public_ip, instance_id):
 
 
 def main():
+    global COMPLETED
     if os.environ.get("TEST_EMAIL_ONLY") == "1":
         log("test mode: sending a sample notification only")
         send_mail("TEST-PUBLIC-IP", "ocid1.instance.test")
@@ -188,13 +196,15 @@ def main():
         tags = existing.freeform_tags or {}
         if tags.get("notified") == "true":
             log(f"{DISPLAY_NAME} already exists and was notified; nothing to do")
+            COMPLETED = True
             return 0
         log(f"{DISPLAY_NAME} exists ({existing.lifecycle_state}); sending notification")
         ip = wait_for_public_ip(compute, network, existing.id)
         if ip:
             open_tunnel_port(network)
-            send_mail(ip, existing.id)
-            mark_notified(compute, existing.id, tags)
+            if send_mail(ip, existing.id):
+                mark_notified(compute, existing.id, tags)
+                COMPLETED = True
         return 0
 
     log("no existing instance; attempting to launch in AD-1")
@@ -213,11 +223,24 @@ def main():
         log("instance launched but public IP not ready yet; notification will be retried next run")
         return 0
     open_tunnel_port(network)
-    send_mail(ip, instance.id)
-    mark_notified(compute, instance.id, instance.freeform_tags)
+    if send_mail(ip, instance.id):
+        mark_notified(compute, instance.id, instance.freeform_tags)
+        COMPLETED = True
     log(f"DONE - public IP {ip}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    loop_seconds = int(os.environ.get("LOOP_SECONDS", "0") or 0)
+    if loop_seconds <= 0:
+        sys.exit(main())
+    log(f"continuous watch mode: interval {loop_seconds}s")
+    while True:
+        try:
+            main()
+        except Exception as exc:
+            log(f"unexpected error, will retry: {exc}")
+        if COMPLETED:
+            log("success confirmed; watcher exiting")
+            break
+        time.sleep(loop_seconds)
