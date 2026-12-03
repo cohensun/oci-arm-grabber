@@ -5,6 +5,11 @@ on:
     # GitHub cron runs in UTC; this is every 5 minutes.
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      test_email:
+        description: 'Send a test notification email only'
+        type: boolean
+        default: false
 
 concurrency:
   group: oci-arm-grabber
@@ -46,4 +51,5 @@ jobs:
           QQ_EMAIL_USER: ${{ secrets.QQ_EMAIL_USER }}
           QQ_EMAIL_AUTH_CODE: ${{ secrets.QQ_EMAIL_AUTH_CODE }}
           QQ_EMAIL_TO: ${{ secrets.QQ_EMAIL_TO }}
+          TEST_EMAIL_ONLY: ${{ inputs.test_email && '1' || '0' }}
         run: python grab_arm.py

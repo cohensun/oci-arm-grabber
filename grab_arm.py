@@ -174,6 +174,11 @@ def send_mail(public_ip, instance_id):
 
 
 def main():
+    if os.environ.get("TEST_EMAIL_ONLY") == "1":
+        log("test mode: sending a sample notification only")
+        send_mail("TEST-PUBLIC-IP", "ocid1.instance.test")
+        return 0
+
     cfg = load_config()
     compute = oci.core.ComputeClient(cfg)
     network = oci.core.VirtualNetworkClient(cfg)
